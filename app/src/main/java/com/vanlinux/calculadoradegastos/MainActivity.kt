@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
+import android.util.TypedValue
 import android.text.InputType
 import android.view.*
 import android.view.inputmethod.InputMethodManager
@@ -30,6 +32,15 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private val themes = arrayOf("Minimal oscuro", "Minimal claro", "Gruvbox", "AMOLED")
     private val colors = arrayOf(arrayOf("#171717","#292929","#EEEEEE","#A3A3A3","#A8C0A2"),arrayOf("#F6F5F2","#E7E5E1","#222222","#646464","#456747"),arrayOf("#282828","#3C3836","#EBDBB2","#A89984","#B8BB26"),arrayOf("#000000","#1C1C1C","#FFFFFF","#AAAAAA","#A8C0A2"))
+    // Same semantics in every theme; light theme uses darker, high-contrast colors.
+    private val signalColors = arrayOf(
+        arrayOf("#A8CFA2", "#F0D27A", "#F5BA60", "#FF8787"),
+        arrayOf("#27683A", "#806000", "#945600", "#B4232C"),
+        arrayOf("#B8BB26", "#FABD2F", "#FEAE45", "#FB4934"),
+        arrayOf("#9DE6A0", "#FFE083", "#FFC163", "#FF8585")
+    )
+    private fun signalColor(level: BudgetLevel): Int =
+        Color.parseColor(signalColors[prefs.getInt("theme",0).coerceIn(0,3)][level.ordinal])
     private fun c(i: Int) = Color.parseColor(colors[prefs.getInt("theme",0).coerceIn(0,3)][i])
     private fun dp(x: Int) = (x*resources.displayMetrics.density+0.5f).toInt()
     private fun today() = LocalDate.now().toString()
@@ -45,29 +56,131 @@ class MainActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
     private fun text(s: String, size: Float=16f, color: Int=c(2)) = TextView(this).apply { text=s; textSize=size; setTextColor(color); gravity=Gravity.CENTER_VERTICAL; setPadding(dp(8),dp(6),dp(8),dp(6)) }
     private fun button(s: String, action: ()->Unit) = Button(this).apply { text=s; setAllCaps(false); textSize=16f; setTextColor(c(2)); background=bg(c(1)); minHeight=0; minimumHeight=0; setPadding(dp(8),dp(4),dp(8),dp(4)); setOnClickListener { action() } }
-    private fun LinearLayout.full(v: View, h: Int=48) { addView(v,LinearLayout.LayoutParams(-1,if(h<0) h else dp(h)).apply { setMargins(0,dp(3),0,dp(3)) }) }
+    private fun LinearLayout.full(v: View, h: Int=48) { addView(v,LinearLayout.LayoutParams(-1,if(h<0) h else dp(h)).apply { setMargins(0,dp(2),0,dp(2)) }) }
     private fun LinearLayout.cell(v: View, h: Int=48) { addView(v,LinearLayout.LayoutParams(0,dp(h),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) }) }
     private fun edit(hint: String, value: String="", numeric: Boolean=false) = EditText(this).apply { this.hint=hint; setText(value); setTextColor(c(2)); setHintTextColor(c(3)); textSize=16f; setSingleLine(true); inputType=if(numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; setPadding(dp(10),dp(4),dp(10),dp(4)); background=bg(c(1)) }
     private fun hideKeyboard() { currentFocus?.let { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(it.windowToken,0); it.clearFocus() }; root.requestFocus() }
     private fun main() {
-        reveal=prefs.getBoolean("show",false); amount="0"; income=false
+        reveal=prefs.getBoolean("show",false)
+        val savedNote=if(::note.isInitialized) note.text.toString() else ""
+        val config=resources.configuration
+        val wide=config.screenWidthDp >= 600
+        val compact=config.screenHeightDp < 660
+        val landscape=wide && config.screenWidthDp > config.screenHeightDp
+        val twoPane=landscape || config.screenWidthDp >= 840
+        val margin=if(compact) 8 else 14
+        val keyHeight=when {
+            compact -> 48
+            config.screenHeightDp >= 900 -> 68
+            else -> 56
+        }
+        val controlHeight=if(compact) 48 else 52
         window.statusBarColor=c(0); window.navigationBarColor=c(0)
-        window.decorView.systemUiVisibility=if(prefs.getInt("theme",0)==1) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
-        root=column().apply { setPadding(dp(14),dp(8),dp(14),dp(8)); setBackgroundColor(c(0)); isFocusableInTouchMode=true }
-        val scroll=ScrollView(this).apply { isFillViewport=true; setBackgroundColor(c(0)); addView(root) }; setContentView(scroll)
-        val header=row(); header.cell(button("Historial") { history() }); header.cell(button("Ajustes") { settings() }); root.full(header)
-        root.full(text("Calculadora de gastos",20f).apply { gravity=Gravity.CENTER },38)
-        balanceView=text("",18f,c(3)).apply { gravity=Gravity.CENTER; setOnClickListener { if(active()==null) periodDialog(null) else {reveal=!reveal; updateBalance()} }; contentDescription="Consultar u ocultar saldo" }; root.full(balanceView,64)
-        modeButton=button("Gasto  −") { income=!income; updateMode() }; root.full(modeButton,44)
-        amountView=text("$ 0",40f).apply { gravity=Gravity.END or Gravity.CENTER_VERTICAL; typeface=Typeface.create("sans-serif-light",Typeface.NORMAL) }; root.full(amountView,72)
-        note=edit("Concepto (opcional)"); note.imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE; note.setOnEditorActionListener { _,action,_ -> if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { hideKeyboard(); true } else false }; root.full(note,46)
-        listOf(listOf("7","8","9"),listOf("4","5","6"),listOf("1","2","3"),listOf(".","0","⌫")).forEach { keys -> val r=row(); keys.forEach { k -> r.cell(button(k) { key(k) }.apply { textSize=25f; if(k=="⌫") setOnLongClickListener { amount="0"; updateAmount(); true } },48) }; root.full(r,54) }
-        register=button("Registrar gasto") { record() }.apply { setTextColor(c(4)); textSize=19f }; root.full(register,56)
-        root.requestFocus(); updateBalance()
+        window.decorView.systemUiVisibility=if(prefs.getInt("theme",0)==1) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if(Build.VERSION.SDK_INT>=26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0) else 0
+        root=column().apply {
+            setPadding(dp(margin),dp(6),dp(margin),dp(6))
+            setBackgroundColor(c(0))
+            isFocusableInTouchMode=true
+        }
+        val maxWidth=if(twoPane) 1000 else 560
+        val contentWidth=dp(config.screenWidthDp.coerceAtMost(maxWidth))
+        val frame=FrameLayout(this).apply {
+            setBackgroundColor(c(0))
+            addView(root, FrameLayout.LayoutParams(contentWidth,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        }
+        val scroll=ScrollView(this).apply {
+            isFillViewport=true
+            setBackgroundColor(c(0))
+            addView(frame)
+        }
+        setContentView(scroll)
+        // Width follows the actual window (including split-screen), not the physical display.
+        scroll.addOnLayoutChangeListener { _,left,_,right,_,oldLeft,_,oldRight,_ ->
+            val width=(right-left).coerceAtMost(dp(maxWidth))
+            if(width>0 && root.layoutParams.width!=width) {
+                root.layoutParams=root.layoutParams.apply { this.width=width }
+            }
+        }
+        val header=row()
+        header.cell(button("Historial") { history() },controlHeight)
+        header.cell(button("Ajustes") { settings() },controlHeight)
+        root.full(header,controlHeight+6)
+        if(!compact) root.full(text("Calculadora de gastos",20f).apply { gravity=Gravity.CENTER },34)
+        val info=column()
+        val keypad=column()
+        if(twoPane) {
+            val panels=row().apply { gravity=Gravity.TOP }
+            panels.addView(info,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(8) })
+            panels.addView(keypad,LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(8) })
+            root.full(panels,-2)
+        } else {
+            root.full(info,-2)
+            root.full(keypad,-2)
+        }
+        balanceView=text("",if(compact) 15f else 18f,c(3)).apply {
+            gravity=Gravity.CENTER
+            setOnClickListener { if(active()==null) periodDialog(null) else {reveal=!reveal; updateBalance()} }
+            contentDescription="Consultar u ocultar saldo"
+        }
+        info.full(balanceView,if(compact) 50 else 64)
+        modeButton=button("Gasto  −") { income=!income; updateMode() }
+        info.full(modeButton,controlHeight)
+        amountView=text("",if(wide) 54f else 40f).apply {
+            gravity=Gravity.END or Gravity.CENTER_VERTICAL
+            typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
+            setSingleLine(true)
+            if(Build.VERSION.SDK_INT>=26)
+                setAutoSizeTextTypeUniformWithConfiguration(18,if(wide) 64 else 46,1,TypedValue.COMPLEX_UNIT_SP)
+        }
+        amountView.addOnLayoutChangeListener { _,l,_,r,_,ol,_,oright,_ ->
+            if(Build.VERSION.SDK_INT<26 && r-l!=oright-ol) fitLegacyAmount()
+        }
+        info.full(amountView,if(compact) 58 else if(wide) 94 else 72)
+        note=edit("Concepto (opcional)",savedNote)
+        note.imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        note.setOnEditorActionListener { _,action,_ -> if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { hideKeyboard(); true } else false }
+        info.full(note,controlHeight)
+        listOf(listOf("7","8","9"),listOf("4","5","6"),listOf("1","2","3"),listOf(".","0","⌫")).forEach { keys ->
+            val r=row()
+            keys.forEach { k -> r.cell(button(k) { key(k) }.apply {
+                textSize=if(wide) 30f else 25f
+                if(k=="⌫") setOnLongClickListener { amount="0"; updateAmount(); true }
+            },keyHeight) }
+            keypad.full(r,keyHeight+6)
+        }
+        register=button("Registrar gasto") { record() }.apply { setTextColor(c(4)); textSize=19f }
+        keypad.full(register,if(compact) 52 else 60)
+        root.requestFocus(); updateMode(); updateBalance()
     }
-    private fun updateMode() { modeButton.text=if(income) "Ingreso  +" else "Gasto  −"; register.text=if(income) "Registrar ingreso" else "Registrar gasto" }
-    private fun updateBalance() { val p=active(); balanceView.text=if(p==null) "Sin periodo activo · Configurar" else "${p.start} — ${p.end}\n" + if(reveal) "Saldo: ${money(store.balance(p))}  ·  Ocultar/mostrar" else "Saldo: ••••••  ·  Consultar" }
-    private fun updateAmount() { amountView.text="$ $amount" }
+    private fun fitLegacyAmount() {
+        if(Build.VERSION.SDK_INT>=26 || amountView.width<=0) return
+        val maxSp=if(resources.configuration.screenWidthDp>=600) 54f else 40f
+        amountView.setTextSize(TypedValue.COMPLEX_UNIT_SP,maxSp)
+        val available=(amountView.width-amountView.paddingLeft-amountView.paddingRight).coerceAtLeast(1)
+        val measured=amountView.paint.measureText(amountView.text.toString())
+        if(measured>available) amountView.setTextSize(TypedValue.COMPLEX_UNIT_SP,(maxSp*available/measured).coerceAtLeast(14f))
+    }
+    private fun updateMode() {
+        modeButton.text=if(income) "Ingreso  +" else "Gasto  −"
+        register.text=if(income) "Registrar ingreso" else "Registrar gasto"
+        updateAmount()
+    }
+    private fun updateBalance() {
+        val p=active()
+        balanceView.text=if(p==null) "Sin periodo activo · Configurar" else "${p.start} — ${p.end}\n" + if(reveal) "Saldo: ${money(store.balance(p))}  ·  Ocultar/mostrar" else "Saldo: ••••••  ·  Consultar"
+        updateAmount()
+    }
+    private fun updateAmount() {
+        amountView.text="$ $amount"
+        val p=active()
+        val value=cents(amount)
+        amountView.setTextColor(when {
+            value==null || p==null -> c(2)
+            income -> signalColor(BudgetLevel.GREEN)
+            else -> signalColor(budgetLevel(p.budget,store.balance(p),value))
+        })
+        fitLegacyAmount()
+    }
     private fun key(k: String) { amount=when { k=="⌫" -> amount.dropLast(1).ifEmpty { "0" }; k=="." -> if(amount.contains('.')) amount else "$amount."; amount.substringAfter('.',"").length>=2 && amount.contains('.') -> amount; amount.length>=12 -> amount; amount=="0" -> k; else -> amount+k }; updateAmount() }
     private fun msg(s: String) { Toast.makeText(this,s,Toast.LENGTH_SHORT).show() }
     private fun record() {
