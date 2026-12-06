@@ -1,6 +1,6 @@
 # Calculadora de gastos
 
-Aplicación Android minimalista para controlar gastos e ingresos con un presupuesto por periodo. Versión preliminar 0.2.0.
+Aplicación Android minimalista para controlar gastos e ingresos con un presupuesto por periodo. Versión preliminar 0.2.1.
 
 ## Uso
 1. En Ajustes, define el presupuesto en MXN y las fechas de inicio y fin (inclusivas).
@@ -26,3 +26,7 @@ Versión experimental; requiere pruebas en dispositivo y firma persistente antes
 - Color del importe de gasto según consumo neto proyectado (gastos anteriores menos ingresos más el gasto en edición, dividido por el presupuesto): verde <50 %, amarillo 50–<80 %, amarillo intenso 80–<90 %, rojo >=90 %, incluido el exceso. Tonalidades de contraste por tema. El saldo numérico sigue oculto por defecto.
 - Compatibilidad prevista con Android 7.1 mediante desugaring de java.time, pendiente de prueba en dispositivo.
 - Pruebas unitarias de los límites ejecutadas por GitHub Actions antes de ensamblar el APK.
+
+## Corrección 0.2.1
+
+- El visor numérico evita el desplazamiento horizontal para ajustar importes largos al ancho disponible.

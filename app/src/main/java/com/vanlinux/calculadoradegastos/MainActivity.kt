@@ -128,7 +128,8 @@ class MainActivity : Activity() {
         amountView=text("",if(wide) 54f else 40f).apply {
             gravity=Gravity.END or Gravity.CENTER_VERTICAL
             typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
-            setSingleLine(true)
+            maxLines=1
+            setHorizontallyScrolling(false)
             if(Build.VERSION.SDK_INT>=26)
                 setAutoSizeTextTypeUniformWithConfiguration(18,if(wide) 64 else 46,1,TypedValue.COMPLEX_UNIT_SP)
         }
